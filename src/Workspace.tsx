@@ -535,7 +535,7 @@ function TaskArticle({ task, model, client, saved }: {
   const children = model.tasks.filter((row) => row.parent_id === task.id)
   const base = `/events/${model.event.id}/tasks`
   const canManage = managesDepartment(model, task.department_id)
-  const canWork = canManage || model.assignedTasks.has(task.id)
+  const canWork = canManage || task.owner_id === model.userId || model.assignedTasks.has(task.id)
   return <article className="panel task-card">
     <Link className="back-link" to={base}>Все задачи</Link>
     <div className="section-heading">
