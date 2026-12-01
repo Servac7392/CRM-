@@ -58,10 +58,21 @@ Deno.serve(async (request) => {
         return reply(409, 'not_pending')
       }
 
-      const invitation = await admin.auth.admin.inviteUserByEmail(user.email)
-      if (invitation.error?.status === 429) return reply(429, 'try_later')
-      if (invitation.error?.code === 'email_exists') return reply(409, 'not_pending')
-      if (invitation.error || invitation.data.user?.id !== userId) return reply(502, 'invite_failed')
+      // Recovery sets up the existing account via the CRM's password form.
+      // Unlike /invite, /recover cannot create a user if the address disappears.
+      const recovery = await admin.auth.resetPasswordForEmail(user.email)
+      if (recovery.error?.status === 429) return reply(429, 'try_later')
+      if (recovery.error) return reply(502, 'invite_failed')
+
+      // Auth deliberately returns 200 for unknown addresses. Confirm a send
+      // was recorded for this specific account before reporting success.
+      const updated = await admin.auth.admin.getUserById(userId)
+      const sentAt = Date.parse(updated.data.user?.recovery_sent_at ?? '')
+      const previousSentAt = Date.parse(user.recovery_sent_at ?? '')
+      if (updated.error || updated.data.user?.id !== userId || updated.data.user.email !== user.email ||
+          !Number.isFinite(sentAt) || (Number.isFinite(previousSentAt) && sentAt <= previousSentAt)) {
+        return reply(502, 'invite_failed')
+      }
       return reply(200, 'resent')
     }
     if (body?.action !== undefined) return reply(400, 'invalid_input')

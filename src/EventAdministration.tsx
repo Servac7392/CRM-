@@ -158,7 +158,7 @@ export function EventTeam({ client, model, saved, leadershipSaved }: {
         body: { action: 'resend', eventId, userId },
       })
       if (!inviteError && data?.code === 'resent') {
-        setNotice(`${name} · Supabase принял повторное приглашение к отправке.`)
+        setNotice(`${name} · Supabase подтвердил отправку ссылки для установки пароля.`)
         return
       }
       const failure = inviteError instanceof FunctionsHttpError
