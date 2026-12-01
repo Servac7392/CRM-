@@ -187,6 +187,19 @@ export function EventTeam({ client, model, saved, leadershipSaved }: {
       })
   }
 
+  function setMemberRole(member: Member) {
+    if (pending) return
+    const role = member.role === 'coordinator' ? 'member' : 'coordinator'
+    void save(client.rpc('crm_set_event_member_role', {
+      target_event: eventId, target_user: member.user_id, new_role: role,
+    }), () => {
+      setMembers((current) => current?.map((row) =>
+        row.user_id === member.user_id ? { ...row, role } : row) ?? null)
+      setNotice(role === 'coordinator' ? 'Права координатора выданы.' : 'Права координатора сняты.')
+      saved()
+    })
+  }
+
   return <section>
     <h2>{eventTabTitle(model, 'team', 'Команда')}</h2>
     {error && <p role="alert" className="message error">{error}</p>}
@@ -203,6 +216,10 @@ export function EventTeam({ client, model, saved, leadershipSaved }: {
           {manages.length > 0 && <p>Руководит направлениями · {manages.map((row) => row.name).join(', ')}</p>}
           {model.coordinator && member.active && <button className="button" type="button" disabled={pending}
             onClick={() => void resendInvitation(member.user_id, name)}>Повторить приглашение</button>}
+          {model.coordinator && member.active && member.user_id !== model.userId &&
+            <button className="button" type="button" disabled={pending} onClick={() => setMemberRole(member)}>
+              {member.role === 'coordinator' ? 'Снять права координатора' : 'Назначить координатором'}
+            </button>}
           {model.coordinator && member.role !== 'coordinator' && <>
             {member.active && model.departments.length > 0 && <details>
               <summary>Руководство направлениями</summary>
