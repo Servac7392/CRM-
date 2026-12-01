@@ -148,6 +148,36 @@ export function EventTeam({ client, model, saved, leadershipSaved }: {
     }
   }
 
+  async function resendInvitation(userId: string, name: string) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data, error: inviteError } = await client.functions.invoke<{ code: string }>('invite-member', {
+        body: { action: 'resend', eventId, userId },
+      })
+      if (!inviteError && data?.code === 'resent') {
+        setNotice(`${name} · Supabase подтвердил отправку ссылки для установки пароля.`)
+        return
+      }
+      const failure = inviteError instanceof FunctionsHttpError
+        ? await inviteError.context.json().catch(() => null)
+        : null
+      if (failure?.code === 'not_pending') {
+        setError('Повторить можно только ожидающее приглашение участника с активным доступом.')
+      } else if (failure?.code === 'try_later') {
+        setError(invitationErrors.try_later)
+      } else {
+        setError('Не удалось подтвердить отправку. Проверьте доступ или повторите попытку позже.')
+      }
+    } catch {
+      setError('Не удалось связаться с сервером. Повторите попытку позже.')
+    } finally {
+      setPending(false)
+    }
+  }
+
   function setDirection(userId: string, departmentId: string, active: boolean) {
     if (pending) return
     void save(saveDepartmentLeadership(client, model, { department_id: departmentId, user_id: userId, active }),
@@ -171,6 +201,8 @@ export function EventTeam({ client, model, saved, leadershipSaved }: {
           <h3>{name}</h3>
           <p>{member.role === 'coordinator' ? 'Координатор' : member.active ? 'Активный участник' : 'Доступ отключён'}</p>
           {manages.length > 0 && <p>Руководит направлениями · {manages.map((row) => row.name).join(', ')}</p>}
+          {model.coordinator && member.active && <button className="button" type="button" disabled={pending}
+            onClick={() => void resendInvitation(member.user_id, name)}>Повторить приглашение</button>}
           {model.coordinator && member.role !== 'coordinator' && <>
             {member.active && model.departments.length > 0 && <details>
               <summary>Руководство направлениями</summary>

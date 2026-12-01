@@ -34,6 +34,48 @@ Deno.serve(async (request) => {
 
     const body = await request.json().catch(() => null)
     const eventId = typeof body?.eventId === 'string' ? body.eventId : ''
+    if (body?.action === 'resend') {
+      const userId = typeof body.userId === 'string' ? body.userId : ''
+      if (!uuid.test(eventId) || !uuid.test(userId)) return reply(400, 'invalid_input')
+
+      const actorId = identity.user.id
+      const { data: members, error: membershipError } = await admin.from('event_members')
+        .select('user_id, role').eq('event_id', eventId).eq('active', true)
+        .in('user_id', [actorId, userId])
+      if (membershipError) return reply(503, 'unavailable')
+      if (!members.some((member) => member.user_id === actorId && member.role === 'coordinator')) {
+        return reply(403, 'forbidden')
+      }
+      if (!members.some((member) => member.user_id === userId)) return reply(409, 'not_pending')
+
+      const { data, error } = await admin.auth.admin.getUserById(userId)
+      if (error) return error.status === 404 ? reply(409, 'not_pending') : reply(503, 'unavailable')
+      const user = data.user
+      if (!user?.email || !user.invited_at || user.confirmed_at || user.email_confirmed_at ||
+          user.last_sign_in_at || user.is_anonymous ||
+          !user.identities?.some((entry) => entry.provider === 'email') ||
+          (user.banned_until && Date.parse(user.banned_until) > Date.now())) {
+        return reply(409, 'not_pending')
+      }
+
+      // Recovery sets up the existing account via the CRM's password form.
+      // Unlike /invite, /recover cannot create a user if the address disappears.
+      const recovery = await admin.auth.resetPasswordForEmail(user.email)
+      if (recovery.error?.status === 429) return reply(429, 'try_later')
+      if (recovery.error) return reply(502, 'invite_failed')
+
+      // Auth deliberately returns 200 for unknown addresses. Confirm a send
+      // was recorded for this specific account before reporting success.
+      const updated = await admin.auth.admin.getUserById(userId)
+      const sentAt = Date.parse(updated.data.user?.recovery_sent_at ?? '')
+      const previousSentAt = Date.parse(user.recovery_sent_at ?? '')
+      if (updated.error || updated.data.user?.id !== userId || updated.data.user.email !== user.email ||
+          !Number.isFinite(sentAt) || (Number.isFinite(previousSentAt) && sentAt <= previousSentAt)) {
+        return reply(502, 'invite_failed')
+      }
+      return reply(200, 'resent')
+    }
+    if (body?.action !== undefined) return reply(400, 'invalid_input')
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
     const name = typeof body?.name === 'string' ? body.name.trim() : ''
     if (!uuid.test(eventId) || !name || name.length > 120 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
