@@ -3,7 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Link } from 'react-router-dom'
 import { formatDate, pages, type EventWorkspace } from './events'
 
-type ChatMessage = { id: number; author_id: string; author_name: string; body: string; created_at: string }
+type ChatMessage = {
+  id: number; author_id: string; author_name: string; body: string; created_at: string
+  recipient_id: string | null; recipient_name: string | null; task_id: string | null; task_title: string | null
+}
 type UnreadChat = { event_id: string; event_name: string; unread_count: number }
 
 export function useUnreadChats(client: SupabaseClient, userId: string) {
@@ -64,6 +67,9 @@ export function EventChat({ client, model, onRead }: {
   const [problem, setProblem] = useState('')
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState('')
+  const [recipient, setRecipient] = useState('')
+  const [taskId, setTaskId] = useState('')
+  const recipients = model.teammates.filter((person) => person.id !== model.userId)
   const feed = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const first = useRef(true)
@@ -92,7 +98,7 @@ export function EventChat({ client, model, onRead }: {
       active = new AbortController()
       const signal = active.signal
       try {
-        const { data, error } = await client.rpc('crm_read_event_chat', { p_event: eventId }).abortSignal(signal)
+        const { data, error } = await client.rpc('crm_read_event_chat_with_context', { p_event: eventId }).abortSignal(signal)
         if (signal.aborted) return
         if (error || !Array.isArray(data)) throw error
         const rows = data as ChatMessage[]
@@ -132,7 +138,7 @@ export function EventChat({ client, model, onRead }: {
     const top = box.scrollTop
     pinned.current = false
     try {
-      const { data, error } = await client.rpc('crm_read_event_chat', { p_event: eventId, p_before: before })
+      const { data, error } = await client.rpc('crm_read_event_chat_with_context', { p_event: eventId, p_before: before })
       if (error || !Array.isArray(data)) throw error
       setMore(data.length === pageSize)
       setMessages((current) => mergeMessages(current ?? [], data as ChatMessage[]))
@@ -148,11 +154,15 @@ export function EventChat({ client, model, onRead }: {
     setProblem('')
     const body = draft.trim()
     try {
-      const { error } = await client.rpc('crm_send_event_chat', { p_event: eventId, p_body: body })
+      const { error } = await client.rpc('crm_send_event_chat_with_context', {
+        p_event: eventId, p_body: body, p_recipient: recipient || null, p_task: taskId || null,
+      })
       if (error) {
         setProblem(['22023','42501'].includes(error.code) ? error.message : 'Не удалось отправить сообщение.')
       } else {
         setDraft('')
+        setRecipient('')
+        setTaskId('')
         pinned.current = true
         setVersion((v) => v + 1)
       }
@@ -177,10 +187,23 @@ export function EventChat({ client, model, onRead }: {
       {messages.length === 0 && <p>Сообщений пока нет.</p>}
       <ul className="task-detail-list">{messages.map((m) => <li key={m.id} className={m.author_id === model.userId ? 'chat-message is-own' : 'chat-message'}>
         <strong>{m.author_name}</strong>{' · '}<time dateTime={m.created_at}>{formatDate(m.created_at)}</time>
+        {m.recipient_name && <div><strong>{m.recipient_id === model.userId ? 'Вам' : `Кому: ${m.recipient_name}`}</strong></div>}
+        {m.task_id && m.task_title && <div>Задача: <Link to={`/events/${eventId}/tasks/${m.task_id}`}>{m.task_title}</Link></div>}
         <p className="preserve-lines">{m.body}</p>
       </li>)}</ul>
     </div>}
     {messages && model.event.status !== 'archived' && <form className="form" onSubmit={(e) => { void send(e) }}>
+      <div className="filters">
+        <label>Кому<select value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy}>
+          <option value="">Всем</option>
+          {recipients.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}
+        </select></label>
+        <label>Задача<select value={taskId} onChange={(e) => setTaskId(e.target.value)} disabled={busy}>
+          <option value="">Без задачи</option>
+          {model.tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+        </select></label>
+      </div>
+      {(recipient || taskId) && <p>Сообщение увидит команда. Ссылка на задачу видна только участникам с доступом.</p>}
       <label>Сообщение<textarea value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} rows={3} required disabled={busy} /></label>
       <div className="form-buttons"><button className="button button-primary" disabled={busy || !draft.trim()}>Отправить</button></div>
     </form>}
