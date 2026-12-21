@@ -9,6 +9,7 @@ import {
 import { TaskEditor } from './TaskEditor'
 import { TaskDetails } from './TaskDetails'
 import { TaskApprovals } from './TaskApprovals'
+import { PendingApprovals } from './PendingApprovals'
 import { EventSettings, EventTeam } from './EventAdministration'
 import { EventSections } from './EventSections'
 import { DirectionLeadership } from './DirectionLeadership'
@@ -138,6 +139,7 @@ function PersonalDashboard({ client, userId }: EventReader) {
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : today}</strong><span>Срок сегодня</span></li>
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : overdue}</strong><span>Просрочено</span></li>
     </ul>
+    <PendingApprovals key={userId} client={client} userId={userId} />
     <section>
       <h2>Мои задачи</h2>
       {tasksLoading ? <p role="status">Загружаем задачи…</p> : tasksError ? <p role="alert" className="message error">Не удалось загрузить задачи. Обновите страницу для повторной попытки.</p> : ordered.length === 0 ? <p className="message">Нет открытых задач, назначенных вам.</p> :

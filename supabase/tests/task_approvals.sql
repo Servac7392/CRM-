@@ -55,9 +55,11 @@ $$;
 
 set local role anon;
 select pg_temp.ensure(pg_temp.denied('select pg_temp.rounds()','42501'),'аноним не видит согласование');
+select pg_temp.ensure(pg_temp.denied('select * from public.crm_my_pending_task_approvals()','42501'),'аноним не видит очередь');
 set local role authenticated;
 select pg_temp.act(2);
 select pg_temp.ensure((select count(*) from public.tasks)=0,'до назначения карточка недоступна');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'до назначения очередь пуста');
 select pg_temp.ensure(pg_temp.denied('select pg_temp.submit(array[3])','42501'),'неназначенный участник не отправляет задачу');
 
 select pg_temp.act(1);
@@ -66,22 +68,28 @@ select pg_temp.ensure(pg_temp.denied('select pg_temp.submit(array[2,2])','22023'
 select pg_temp.ensure(pg_temp.denied('select pg_temp.submit(array[4])','22023'),'неактивного назначить нельзя');
 select pg_temp.ensure(pg_temp.denied('select pg_temp.submit(array[5])','22023'),'участник другого события не назначается');
 select set_config('test.round1',pg_temp.submit(array[2,3])::text,true);
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'автор не видит свою отправку во входящих');
 select pg_temp.ensure((pg_temp.rounds()->0->'snapshot'->>'amount')::numeric=85000,'снимок первой суммы');
 select pg_temp.ensure(pg_temp.denied('select pg_temp.submit(array[2,3])','40001'),'дубликат отправки не создаёт новой версии');
 select pg_temp.ensure(pg_temp.denied('select pg_temp.decide(''approved'')','42501'),'инициатор не может голосовать');
 
 select pg_temp.act(5);
 select pg_temp.ensure(pg_temp.denied('select pg_temp.rounds()','42501'),'чужое событие не видит согласование');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'чужая очередь не видна');
 
 select pg_temp.act(2);
 select pg_temp.ensure((select count(*) from public.tasks)=1,'согласующий читает только назначенную задачу');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals() where task_title='Смета на площадку' and due_at > now())=1,'у назначенного есть ссылка и срок');
 select pg_temp.ensure((select count(*) from public.departments)=0,'направление не открывается');
 select pg_temp.ensure(pg_temp.denied('select * from crm_private.task_approval_decisions','42501'),'прямая таблица закрыта');
 select pg_temp.ensure(pg_temp.decide('approved')='pending','одного подтверждения недостаточно');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'после ответа задача уходит из личной очереди');
 select pg_temp.ensure(pg_temp.denied('select pg_temp.decide(''approved'')','42501'),'повторный ответ не перезаписывает решение');
 select pg_temp.act(3);
 select pg_temp.ensure(pg_temp.denied('select pg_temp.decide(''returned'', '' '')','22023'),'возврат без комментария закрыт');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=1,'второй согласующий всё ещё видит задачу');
 select pg_temp.ensure(pg_temp.decide('returned','Добавьте уборку')='returned','возврат завершает первый раунд');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'возврат убирает завершённую версию');
 select pg_temp.ensure(pg_temp.rounds()->0->>'outcome'='returned','согласующий видит итог возврата');
 
 select pg_temp.act(1);
@@ -109,4 +117,32 @@ select pg_temp.act(3);
 select pg_temp.ensure((select count(*) from public.tasks)=0,'прошлый согласующий не получает доступ к новой версии');
 select pg_temp.act(2);
 select pg_temp.ensure(pg_temp.decide('approved')='approved','одного назначенного достаточно');
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'после единогласия очередь пуста');
+select pg_temp.act(1);
+select set_config('test.round4',pg_temp.submit(array[2],current_setting('test.round3')::uuid)::text,true);
+reset role;
+insert into storage.objects(bucket_id,name)
+values('crm-task-files','00000000-0000-4000-8000-0000000000e1/00000000-0000-4000-8000-0000000000a1/00000000-0000-4000-8000-000000000011');
+set local role authenticated;
+select pg_temp.act(2);
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'старый снимок с новыми вложениями в очереди не показывается');
+select pg_temp.act(1);
+select set_config('test.round5',pg_temp.submit(array[2],current_setting('test.round4')::uuid)::text,true);
+select pg_temp.act(2);
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=1,'новый снимок снова в очереди');
+reset role;
+select pg_temp.act(1);
+update public.event_members set active=false
+where event_id='00000000-0000-4000-8000-0000000000e1' and user_id='00000000-0000-4000-8000-000000000002';
+set local role authenticated;
+select pg_temp.act(2);
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'при отключении участника очередь скрывается');
+reset role;
+select pg_temp.act(1);
+update public.event_members set active=true
+where event_id='00000000-0000-4000-8000-0000000000e1' and user_id='00000000-0000-4000-8000-000000000002';
+update public.tasks set status='done' where id='00000000-0000-4000-8000-0000000000a1';
+set local role authenticated;
+select pg_temp.act(2);
+select pg_temp.ensure((select count(*) from public.crm_my_pending_task_approvals())=0,'закрытая задача не висит в очереди');
 rollback;

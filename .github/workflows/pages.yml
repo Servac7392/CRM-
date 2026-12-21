@@ -2,6 +2,10 @@ name: GitHub Pages
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - supabase/migrations/20261221020749_crm_my_pending_approvals.sql
 
 permissions:
   contents: read
