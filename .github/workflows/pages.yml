@@ -2,10 +2,6 @@ name: GitHub Pages
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - supabase/migrations/20261221021909_crm_event_chat.sql
 
 permissions:
   contents: read
