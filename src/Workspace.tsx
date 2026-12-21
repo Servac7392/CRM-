@@ -139,7 +139,6 @@ function PersonalDashboard({ client, userId }: EventReader) {
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : today}</strong><span>Срок сегодня</span></li>
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : overdue}</strong><span>Просрочено</span></li>
     </ul>
-    <PendingApprovals key={userId} client={client} userId={userId} />
     <section>
       <h2>Мои задачи</h2>
       {tasksLoading ? <p role="status">Загружаем задачи…</p> : tasksError ? <p role="alert" className="message error">Не удалось загрузить задачи. Обновите страницу для повторной попытки.</p> : ordered.length === 0 ? <p className="message">Нет открытых задач, назначенных вам.</p> :
@@ -257,7 +256,7 @@ function EventPage({ client, eventId, userId }: EventReader & { eventId: string 
     <Routes>
       <Route index element={
         !firstTab ? <p className="message">Для этого мероприятия нет активных вкладок.</p>
-          : firstTab.builtin === 'dashboard' ? <Dashboard model={model} />
+          : firstTab.builtin === 'dashboard' ? <Dashboard model={model} client={client} />
             : <Navigate replace to={eventTabPath(base, firstTab)} />
       } />
       <Route path="finance" element={model.coordinator
@@ -299,7 +298,7 @@ function EventTextPage({ model }: { model: EventWorkspace }) {
   </section>
 }
 
-function Dashboard({ model }: { model: EventWorkspace }) {
+function Dashboard({ model, client }: { model: EventWorkspace; client: SupabaseClient }) {
   const { event, tasks, coordinator } = model
   const parentIds = new Set(tasks.map((task) => task.parent_id))
   const leaves = tasks.filter((task) => !parentIds.has(task.id) && task.status !== 'cancelled')
@@ -336,6 +335,7 @@ function Dashboard({ model }: { model: EventWorkspace }) {
         </li>)}
       </ul>
     </section>
+    <PendingApprovals key={model.userId} client={client} userId={model.userId} eventId={event.id} />
     <Directions model={model} />
     <div className="card-grid">
       <TaskSection title="Ближайшие дедлайны" tasks={upcoming} model={model} href={`${tasksUrl}?leaf=1&deadline=upcoming`} />
