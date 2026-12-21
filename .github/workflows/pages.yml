@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - src/Workspace.tsx
+      - supabase/migrations/20261221021909_crm_event_chat.sql
 
 permissions:
   contents: read

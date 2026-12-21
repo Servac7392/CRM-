@@ -432,3 +432,9 @@ input:focus, select:focus, textarea:focus { border-color: #8e70ed; }
 @media (prefers-reduced-motion: reduce) {
   .button, .event-nav a { transition: none; }
 }
+
+.event-chat-feed { max-height: min(58vh, 34rem); overflow-y: auto; padding: .65rem; border: 1px solid currentColor; border-radius: .5rem; margin: .75rem 0; }
+.event-chat-feed .chat-message { padding: .65rem; margin: .4rem 0; border-inline-start: .2rem solid transparent; overflow-wrap: anywhere; }
+.event-chat-feed .chat-message.is-own { border-inline-start-color: currentColor; }
+.event-chat-feed .chat-message p { margin: .3rem 0 0; }
+.chat-unread { font-weight: 700; }
