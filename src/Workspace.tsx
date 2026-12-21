@@ -10,6 +10,7 @@ import { TaskEditor } from './TaskEditor'
 import { TaskDetails } from './TaskDetails'
 import { TaskApprovals } from './TaskApprovals'
 import { PendingApprovals } from './PendingApprovals'
+import { ChatInbox, EventChat, useUnreadChats } from './EventChat'
 import { EventSettings, EventTeam } from './EventAdministration'
 import { EventSections } from './EventSections'
 import { DirectionLeadership } from './DirectionLeadership'
@@ -25,21 +26,24 @@ export default function Workspace({ client, userId, onSignOut, signOutFailed }: 
   onSignOut: () => void
   signOutFailed: boolean
 }) {
+  const inbox = useUnreadChats(client, userId)
+  const unread = new Map(inbox.rows.map((entry) => [entry.event_id, entry.unread_count]))
+  const totalUnread = inbox.rows.reduce((sum, entry) => sum + entry.unread_count, 0)
   return (
     <HashRouter>
       <header className="site-header">
         <div className="site-header-inner">
           <Link className="brand" to="/">CRM</Link>
-          <nav aria-label="Основное меню" className="event-nav"><Link to="/">Мой рабочий стол</Link><Link to="/events">Мероприятия</Link></nav>
+          <nav aria-label="Основное меню" className="event-nav"><Link to="/">Мой рабочий стол</Link><Link to="/events">Мероприятия</Link>{totalUnread > 0 && <Link className="chat-unread" to="/">Новые сообщения · {totalUnread}</Link>}</nav>
           <button type="button" className="button" onClick={onSignOut}>Выйти</button>
         </div>
       </header>
       <main className="workspace">
         {signOutFailed && <p role="alert" className="message error">Не удалось выйти. Попробуйте ещё раз.</p>}
         <Routes>
-          <Route path="/" element={<PersonalDashboard client={client} userId={userId} />} />
+          <Route path="/" element={<PersonalDashboard client={client} userId={userId} inbox={inbox.rows} />} />
           <Route path="/events" element={<EventList client={client} />} />
-          <Route path="/events/:eventId/*" element={<EventRoute client={client} userId={userId} />} />
+          <Route path="/events/:eventId/*" element={<EventRoute client={client} userId={userId} unread={unread} onRead={inbox.refresh} />} />
           <Route path="*" element={<Unavailable>Страница не найдена.</Unavailable>} />
         </Routes>
       </main>
@@ -53,7 +57,7 @@ function isPersonalTaskOverdue(task: PersonalTask, now: number) {
 }
 type PersonalData = { events: EventSummary[]; tasks: PersonalTask[] }
 
-function PersonalDashboard({ client, userId }: EventReader) {
+function PersonalDashboard({ client, userId, inbox }: EventReader & { inbox: ReturnType<typeof useUnreadChats>['rows'] }) {
   const [state, setState] = useState<RequestState<PersonalData>>(null)
   const [tasksLoading, setTasksLoading] = useState(true)
   const [tasksError, setTasksError] = useState(false)
@@ -134,6 +138,7 @@ function PersonalDashboard({ client, userId }: EventReader) {
 
   return <div className="dashboard">
     <div className="section-heading"><h1>Мой рабочий стол</h1><Link to="/events">Все мероприятия</Link></div>
+    <ChatInbox rows={inbox} />
     <ul className="card-grid metric-grid">
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : tasks.length}</strong><span>Мои открытые задачи</span></li>
       <li className="panel metric"><strong>{tasksLoading ? "…" : tasksError ? "—" : today}</strong><span>Срок сегодня</span></li>
@@ -197,14 +202,16 @@ function EventList({ client }: { client: SupabaseClient }) {
   </>
 }
 
-function EventRoute(props: EventReader) {
+type ChatRouteProps = EventReader & { unread: Map<string, number>; onRead: () => void }
+
+function EventRoute(props: ChatRouteProps) {
   const { eventId } = useParams()
   return eventId && /^[0-9a-f-]{36}$/i.test(eventId)
     ? <EventPage key={eventId} eventId={eventId} {...props} />
     : <Unavailable>Мероприятие недоступно.</Unavailable>
 }
 
-function EventPage({ client, eventId, userId }: EventReader & { eventId: string }) {
+function EventPage({ client, eventId, userId, unread, onRead }: ChatRouteProps & { eventId: string }) {
   const [state, setState] = useState<RequestState<EventWorkspace | null>>(null)
   const [revision, setRevision] = useState(0)
   const navigate = useNavigate()
@@ -251,6 +258,7 @@ function EventPage({ client, eventId, userId }: EventReader & { eventId: string 
     </div>
     <nav className="event-nav" aria-label="Разделы мероприятия">
       {tabs.map((tab) => <Link key={tab.id} to={eventTabPath(base, tab)}>{tab.name}</Link>)}
+      <Link to={`${base}/chat`}>Чат{(unread.get(eventId) ?? 0) > 0 && ` · ${unread.get(eventId)}`}</Link>
       {model.coordinator && <Link className="event-admin-link" to={`${base}/sections`}>Управление разделами</Link>}
     </nav>
     <Routes>
@@ -259,6 +267,7 @@ function EventPage({ client, eventId, userId }: EventReader & { eventId: string 
           : firstTab.builtin === 'dashboard' ? <Dashboard model={model} client={client} />
             : <Navigate replace to={eventTabPath(base, firstTab)} />
       } />
+      <Route path="chat" element={<EventChat key={eventId} client={client} model={model} onRead={onRead} />} />
       <Route path="finance" element={model.coordinator
         ? <EventFinances model={model} client={client} />
         : <Unavailable>Финансы недоступны.</Unavailable>} />
