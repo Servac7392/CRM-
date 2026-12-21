@@ -8,6 +8,7 @@ import {
 } from './events'
 import { TaskEditor } from './TaskEditor'
 import { TaskDetails } from './TaskDetails'
+import { TaskApprovals } from './TaskApprovals'
 import { EventSettings, EventTeam } from './EventAdministration'
 import { EventSections } from './EventSections'
 import { DirectionLeadership } from './DirectionLeadership'
@@ -557,6 +558,7 @@ function TaskArticle({ task, model, client, saved }: {
     {task.description && <section><h3>Описание</h3><p className="preserve-lines">{task.description}</p></section>}
     {task.result && <section><h3>Результат</h3><p className="preserve-lines">{task.result}</p></section>}
     {children.length > 0 && <section><h3>Подзадачи</h3><TaskRows tasks={children} model={model} /></section>}
+    <TaskApprovals client={client} model={model} task={task} canWork={canWork} refreshTask={saved} />
     <TaskDetails client={client} model={model} task={task} canManage={canManage} canWork={canWork} />
   </article>
 }
