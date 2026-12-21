@@ -341,7 +341,8 @@ function Dashboard({ model, client }: { model: EventWorkspace; client: SupabaseC
       <TaskSection title="Ближайшие дедлайны" tasks={upcoming} model={model} href={`${tasksUrl}?leaf=1&deadline=upcoming`} />
       <TaskSection title="Просрочки" tasks={overdue} model={model} href={`${tasksUrl}?leaf=1&deadline=overdue`} />
       <TaskSection title="Блокировки" tasks={blocked.slice(0, 5)} model={model} href={`${tasksUrl}?leaf=1&status=blocked`} />
-      {coordinator && <TaskSection title="Требует моего решения" tasks={decisions.slice(0, 5)} model={model}
+      {coordinator && <TaskSection title="Вопросы к координатору" tasks={decisions.slice(0, 5)} model={model}
+        description="Задачи со статусом «Ожидает решения»."
         href={`${tasksUrl}?leaf=1&status=decision`} />}
     </div>
   </div>
@@ -408,11 +409,12 @@ function DirectionCard({ model, client, leadershipSaved }: {
   </section>
 }
 
-function TaskSection({ title, tasks, model, href }: {
-  title: string; tasks: Task[]; model: EventWorkspace; href: string
+function TaskSection({ title, tasks, model, href, description }: {
+  title: string; tasks: Task[]; model: EventWorkspace; href: string; description?: string
 }) {
   return <section className="panel">
     <h2><Link to={href}>{title}</Link></h2>
+    {description && <p>{description}</p>}
     {tasks.length === 0 ? <p>Задач нет</p> : <TaskRows tasks={tasks} model={model} />}
   </section>
 }
