@@ -65,4 +65,42 @@ set local role authenticated;
 select pg_temp.ok(pg_temp.denied('select public.crm_send_event_chat(pg_temp.ev(1), ''после архива'')','22023'),'archive is read-only');
 select pg_temp.ok((select count(*) from public.crm_read_event_chat(pg_temp.ev(1)))=3,'archive keeps history');
 select pg_temp.ok((select count(*) from public.crm_my_unread_event_chats())=0,'archive not shown as unread');
+reset role;
+select pg_temp.actor(1);
+update public.events set status='active' where id=pg_temp.ev(1);
+insert into public.departments(id,event_id,name) values
+ ('00000000-0000-4000-8300-000000000001',pg_temp.ev(1),'Закрытое направление'),
+ ('00000000-0000-4000-8300-000000000002',pg_temp.ev(2),'Другое направление');
+select set_config('request.jwt.claim.sub','',true);
+insert into public.tasks(id,event_id,department_id,owner_id,title,status) values
+ ('00000000-0000-4000-8400-000000000001',pg_temp.ev(1),'00000000-0000-4000-8300-000000000001',
+  '00000000-0000-4000-8100-000000000001','Закрытая смета','new'),
+ ('00000000-0000-4000-8400-000000000002',pg_temp.ev(2),'00000000-0000-4000-8300-000000000002',
+  '00000000-0000-4000-8100-000000000004','Другая задача','new');
+select pg_temp.actor(1);
+set local role authenticated;
+select pg_temp.ok(pg_temp.denied($q$select public.crm_send_event_chat_with_context(pg_temp.ev(1),'test',
+ '00000000-0000-4000-8100-000000000004',null)$q$,'22023'),'recipient must be in this event');
+select pg_temp.ok(pg_temp.denied($q$select public.crm_send_event_chat_with_context(pg_temp.ev(1),'test',
+ '00000000-0000-4000-8100-000000000003',null)$q$,'22023'),'recipient must be active');
+select pg_temp.ok(pg_temp.denied($q$select public.crm_send_event_chat_with_context(pg_temp.ev(1),'test',
+ null,'00000000-0000-4000-8400-000000000002')$q$,'42501'),'cannot attach another event task');
+select set_config('test.chat_context',public.crm_send_event_chat_with_context(pg_temp.ev(1),'Уточните, пожалуйста',
+ '00000000-0000-4000-8100-000000000002','00000000-0000-4000-8400-000000000001')::text,true);
+select pg_temp.ok((select task_title from public.crm_read_event_chat_with_context(pg_temp.ev(1))
+ where id=current_setting('test.chat_context')::bigint)='Закрытая смета','sender with access sees the link');
+select pg_temp.actor(2);
+select pg_temp.ok((select recipient_id=auth.uid() and recipient_name='Участник' and task_id is null and task_title is null
+ from public.crm_read_event_chat_with_context(pg_temp.ev(1))
+ where id=current_setting('test.chat_context')::bigint),'recipient identified but restricted task metadata hidden');
+select pg_temp.ok((select unread_count from public.crm_my_unread_event_chats())=1,'addressed message counted normally');
+select pg_temp.ok(pg_temp.denied($q$select public.crm_send_event_chat_with_context(pg_temp.ev(1),'test',
+ null,'00000000-0000-4000-8400-000000000001')$q$,'42501'),'cannot attach inaccessible task by ID');
+select pg_temp.actor(1);
+insert into public.task_assignees(event_id,task_id,user_id) values
+ (pg_temp.ev(1),'00000000-0000-4000-8400-000000000001','00000000-0000-4000-8100-000000000002');
+select pg_temp.actor(2);
+select pg_temp.ok((select task_title from public.crm_read_event_chat_with_context(pg_temp.ev(1))
+ where id=current_setting('test.chat_context')::bigint)='Закрытая смета','existing permission exposes link without changing chat');
+select pg_temp.ok((select count(*) from public.crm_read_event_chat(pg_temp.ev(1)))=4,'old client still sees messages');
 rollback;
