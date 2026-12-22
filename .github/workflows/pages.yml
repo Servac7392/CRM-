@@ -2,10 +2,6 @@ name: GitHub Pages
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - src/Workspace.tsx
 
 permissions:
   contents: read
