@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { emailCallback } from './supabase'
 
-const Workspace = lazy(() => import('./Workspace'))
+const loadWorkspace = () => import('./Workspace')
+const Workspace = lazy(loadWorkspace)
 
 type AuthState = {
   session: Session | null
@@ -19,6 +20,9 @@ export function AuthGate({ client }: { client: SupabaseClient | null }) {
   useEffect(() => {
     if (!client) return
 
+    // Download the workspace while the existing session is being restored.
+    // Rendering and all data requests still wait for authenticated access.
+    void loadWorkspace().catch(() => {})
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       let invalidLink = false
       if (event === 'INITIAL_SESSION') {

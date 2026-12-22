@@ -3,7 +3,7 @@ import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams, useS
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   canEditTaskAmount, daysUntil, deadlineDay, eventStatuses, eventTabPath, eventTabTitle, formatDate, isOverdue, loadEvent, loadEvents,
-  managesDepartment, orderedEventTabs, taskAmountKinds, taskPriorities, taskStatuses,
+  managesDepartment, orderedEventTabs, pages, taskAmountKinds, taskPriorities, taskStatuses,
   type DepartmentMembership, type EventSummary, type EventWorkspace, type Task,
 } from './events'
 import { TaskEditor } from './TaskEditor'
@@ -71,51 +71,57 @@ function PersonalDashboard({ client, userId, inbox }: EventReader & { inbox: Ret
     const mark = (name: string, ms: number) => {
       if (!controller.signal.aborted) setTaskDiagnostics((previous) => [...previous, `${name}: ${(ms / 1000).toFixed(1)} с`])
     }
+    const timed = async <T,>(name: string, query: PromiseLike<T>): Promise<T> => {
+      const startedAt = performance.now()
+      try {
+        return await query
+      } finally {
+        mark(name, performance.now() - startedAt)
+      }
+    }
+    const signal = controller.signal
+    const columns = 'id,event_id,title,status,due_at,owner_id'
+
+    // Load independent requests together. RLS still limits all rows to the
+    // current member; we intersect tasks with the visible non-archived events.
+    const eventsPromise = timed('Мероприятия', loadEvents(client, signal))
+      .then((rows) => rows.filter((event) => event.status !== 'archived'))
+    const tasksPromise = Promise.all([
+      timed('Задачи ответственного', pages<PersonalTask>((from, to) =>
+        client.from('tasks').select(columns).eq('owner_id', userId)
+          .not('status', 'in', '("done","cancelled")')
+          .order('id').range(from, to).abortSignal(signal))),
+      // The composite foreign key includes event_id as well as task_id.
+      // Fetch only active assignments and their visible, open tasks.
+      timed('Назначенные задачи', pages<{ task: PersonalTask }>((from, to) =>
+        client.from('task_assignees')
+          .select(`task:tasks!task_assignees_event_id_task_id_fkey!inner(${columns})`)
+          .eq('user_id', userId).eq('active', true)
+          .not('task.status', 'in', '("done","cancelled")')
+          .order('event_id').order('task_id').range(from, to).abortSignal(signal)
+          .returns<{ task: PersonalTask }[]>())),
+    ]).then(([owned, assigned]) => ({
+      tasks: [...owned, ...assigned.map(({ task }) => task)],
+      error: false as const,
+    }), () => ({ tasks: [], error: true as const }))
+
     void (async () => {
-      const events = (await loadEvents(client, controller.signal)).filter((event) => event.status !== 'archived')
-      if (!controller.signal.aborted) setState({ data: { events, tasks: [] } })
-      const ids = events.map((event) => event.id)
-      if (ids.length === 0) {
-        if (!controller.signal.aborted) setTasksLoading(false)
-        return
-      }
-      const timed = async <T,>(name: string, query: PromiseLike<T>): Promise<T> => {
-        const startedAt = performance.now()
-        try {
-          return await query
-        } finally {
-          mark(name, performance.now() - startedAt)
-        }
-      }
-      const [owned, assigned] = await Promise.all([
-        timed('Задачи ответственного', client.from('tasks').select('id,event_id,title,status,due_at,owner_id')
-          .in('event_id', ids).eq('owner_id', userId).not('status', 'in', '("done","cancelled")')
-          .abortSignal(controller.signal)),
-        timed('Назначения задач', client.from('task_assignees').select('task_id').eq('user_id', userId).eq('active', true)
-          .in('event_id', ids).abortSignal(controller.signal)),
-      ])
-      if (owned.error || assigned.error) throw new Error('Не удалось загрузить задачи.')
-      const assignedIds = [...new Set((assigned.data ?? []).map((row) => row.task_id))]
-      let assignedTasks: PersonalTask[] = []
-      const assignedStarted = performance.now()
-      for (let i = 0; i < assignedIds.length; i += 100) {
-        const response = await client.from('tasks').select('id,event_id,title,status,due_at,owner_id')
-          .in('id', assignedIds.slice(i, i + 100)).in('event_id', ids)
-          .not('status', 'in', '("done","cancelled")').abortSignal(controller.signal)
-        if (response.error) throw new Error('Не удалось загрузить назначенные задачи.')
-        assignedTasks = assignedTasks.concat((response.data ?? []) as PersonalTask[])
-      }
-      mark('Загрузка назначенных задач', performance.now() - assignedStarted)
-      mark('Всего с начала загрузки', performance.now() - started)
-      const tasks = [...new Map([...((owned.data ?? []) as PersonalTask[]), ...assignedTasks]
+      const events = await eventsPromise
+      if (signal.aborted) return
+      setState({ data: { events, tasks: [] } })
+      const result = await tasksPromise
+      if (signal.aborted) return
+      const ids = new Set(events.map((event) => event.id))
+      const tasks = [...new Map(result.tasks
+        .filter((task) => ids.has(task.event_id))
         .map((task) => [task.id, task])).values()]
-      if (!controller.signal.aborted) {
-        setState({ data: { events, tasks } })
-        setTasksLoading(false)
-      }
+      setState({ data: { events, tasks } })
+      setTasksError(result.error && events.length > 0)
+      setTasksLoading(false)
+      mark('Всего с начала загрузки', performance.now() - started)
     })().catch(() => {
-      if (!controller.signal.aborted) {
-        setState((current) => current?.data ? current : { error: 'Не удалось загрузить мероприятия.' })
+      if (!signal.aborted) {
+        setState({ error: 'Не удалось загрузить мероприятия.' })
         setTasksError(true)
         setTasksLoading(false)
       }
