@@ -105,12 +105,14 @@ export function loadEvents(client: SupabaseClient, signal: AbortSignal) {
 }
 
 export async function loadEvent(client: SupabaseClient, eventId: string, userId: string, signal: AbortSignal) {
-  const event = await client.from('events').select(eventColumns)
+  // Each read is independently scoped by event_id and existing server RLS.
+  // Start details alongside the event lookup, but return nothing until the
+  // event and the current user's active membership have been verified.
+  const eventPromise = client.from('events').select(eventColumns)
     .eq('id', eventId).abortSignal(signal).maybeSingle<EventSummary>()
-  if (event.error) throw new Error('Не удалось загрузить мероприятие.')
-  if (!event.data) return null
-
-  const [departments, tabs, tasks, teammates, membership, departmentMemberships, assignments] = await Promise.all([
+  const membershipPromise = client.from('event_members').select('role').eq('event_id', eventId)
+    .eq('user_id', userId).eq('active', true).abortSignal(signal).maybeSingle<{ role: string }>()
+  const detailsPromise = Promise.allSettled([
     pages<Department>((from, to) => client.from('departments').select('id,name,archived,sponsor_workspace,ticket_workspace,updated_at')
       .eq('event_id', eventId).order('name').order('id').range(from, to).abortSignal(signal)),
     pages<EventTab>((from, to) => client.from('event_tabs').select('id,builtin,name,body,archived,updated_at')
@@ -121,16 +123,26 @@ export async function loadEvent(client: SupabaseClient, eventId: string, userId:
     pages<{ profiles: TeamProfile | null }>((from, to) => client.from('event_members')
       .select('profiles(id,display_name)').eq('event_id', eventId).eq('active', true)
       .order('user_id').range(from, to).abortSignal(signal).returns<{ profiles: TeamProfile | null }[]>()),
-    client.from('event_members').select('role').eq('event_id', eventId)
-      .eq('user_id', userId).eq('active', true).abortSignal(signal).maybeSingle<{ role: string }>(),
     pages<DepartmentMembership>((from, to) => client.from('department_members').select(departmentMembershipColumns)
       .eq('event_id', eventId).order('department_id').order('user_id').range(from, to).abortSignal(signal)),
     pages<{ task_id: string }>((from, to) => client.from('task_assignees').select('task_id')
       .eq('event_id', eventId).eq('user_id', userId).eq('active', true)
       .order('task_id').range(from, to).abortSignal(signal)),
   ])
+  const [event, membership] = await Promise.all([eventPromise, membershipPromise])
+  if (event.error) throw new Error('Не удалось загрузить мероприятие.')
+  if (!event.data) return null
   if (membership.error) throw new Error('Не удалось проверить права.')
   if (!membership.data) return null
+  const details = await detailsPromise
+  const unwrap = <T,>(result: PromiseSettledResult<T>): T => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  }
+  const [departments, tabs, tasks, teammates, departmentMemberships, assignments] = [
+    unwrap(details[0]), unwrap(details[1]), unwrap(details[2]),
+    unwrap(details[3]), unwrap(details[4]), unwrap(details[5]),
+  ] as const
 
   return {
     event: event.data,

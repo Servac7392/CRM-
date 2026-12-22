@@ -1,23 +1,47 @@
-import { useEffect, useState } from 'react'
-import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   canEditTaskAmount, daysUntil, deadlineDay, eventStatuses, eventTabPath, eventTabTitle, formatDate, isOverdue, loadEvent, loadEvents,
   managesDepartment, orderedEventTabs, pages, taskAmountKinds, taskPriorities, taskStatuses,
   type DepartmentMembership, type EventSummary, type EventWorkspace, type Task,
 } from './events'
-import { TaskEditor } from './TaskEditor'
-import { TaskDetails } from './TaskDetails'
-import { TaskApprovals } from './TaskApprovals'
 import { PendingApprovals } from './PendingApprovals'
 import { ChatInbox, EventChat, useUnreadChats } from './EventChat'
-import { EventSettings, EventTeam } from './EventAdministration'
-import { EventSections } from './EventSections'
 import { DirectionLeadership } from './DirectionLeadership'
-import { DirectionRecordRoute, DirectionRecords } from './DirectionRecords'
-import { TicketWorkspace } from './TicketWorkspace'
-import { EventFinances } from './EventFinances'
 import { formatAmount } from './CounterpartyFields'
+
+const TaskEditor = lazy(() => import('./TaskEditor').then((m) => ({ default: m.TaskEditor })))
+
+const TaskDetails = lazy(() => import('./TaskDetails').then((m) => ({ default: m.TaskDetails })))
+
+const TaskApprovals = lazy(() => import('./TaskApprovals').then((m) => ({ default: m.TaskApprovals })))
+
+const EventSettings = lazy(() => import('./EventAdministration').then((m) => ({ default: m.EventSettings })))
+const EventTeam = lazy(() => import('./EventAdministration').then((m) => ({ default: m.EventTeam })))
+
+const EventSections = lazy(() => import('./EventSections').then((m) => ({ default: m.EventSections })))
+
+const DirectionRecordRoute = lazy(() => import('./DirectionRecords').then((m) => ({ default: m.DirectionRecordRoute })))
+const DirectionRecords = lazy(() => import('./DirectionRecords').then((m) => ({ default: m.DirectionRecords })))
+
+const TicketWorkspace = lazy(() => import('./TicketWorkspace').then((m) => ({ default: m.TicketWorkspace })))
+
+const EventFinances = lazy(() => import('./EventFinances').then((m) => ({ default: m.EventFinances })))
+
+// A stale tab or temporary network failure must not blank the CRM when a
+// deferred section is fetched after a release. Keep navigation available.
+class SectionLoadBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <section className="panel">
+      <p role="alert">Не удалось открыть раздел. Проверьте соединение и обновите страницу.</p>
+      <button className="button" type="button" onClick={() => window.location.reload()}>Обновить страницу</button>
+    </section>
+  }
+}
 
 type RequestState<T> = { data: T; error?: never } | { error: string; data?: never } | null
 type EventReader = { client: SupabaseClient; userId: string }
@@ -221,6 +245,7 @@ function EventPage({ client, eventId, userId, unread, onRead }: ChatRouteProps &
   const [state, setState] = useState<RequestState<EventWorkspace | null>>(null)
   const [revision, setRevision] = useState(0)
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   useEffect(() => {
     const controller = new AbortController()
     void loadEvent(client, eventId, userId, controller.signal)
@@ -267,6 +292,8 @@ function EventPage({ client, eventId, userId, unread, onRead }: ChatRouteProps &
       <Link to={`${base}/chat`}>Чат{(unread.get(eventId) ?? 0) > 0 && ` · ${unread.get(eventId)}`}</Link>
       {model.coordinator && <Link className="event-admin-link" to={`${base}/sections`}>Управление разделами</Link>}
     </nav>
+    <SectionLoadBoundary key={pathname}>
+    <Suspense fallback={<p role="status">Загружаем раздел…</p>}>
     <Routes>
       <Route index element={
         !firstTab ? <p className="message">Для этого мероприятия нет активных вкладок.</p>
@@ -299,6 +326,8 @@ function EventPage({ client, eventId, userId, unread, onRead }: ChatRouteProps &
       <Route path="pages/:tabId" element={<EventTextPage model={model} />} />
       <Route path="*" element={<Unavailable>Раздел недоступен.</Unavailable>} />
     </Routes>
+    </Suspense>
+    </SectionLoadBoundary>
   </>
 }
 
@@ -415,10 +444,10 @@ function DirectionCard({ model, client, leadershipSaved }: {
       Редактировать направление
     </Link></p>}
     <DirectionLeadership key={department.id} client={client} model={model} departmentId={department.id} saved={leadershipSaved} />
-    {department.ticket_workspace && <TicketWorkspace client={client} eventId={model.event.id}
+    {department.ticket_workspace && <Suspense fallback={<p role="status">Загружаем билеты…</p>}><TicketWorkspace client={client} eventId={model.event.id}
       departmentId={department.id} coordinator={model.coordinator}
-      canManage={!department.archived && managesDepartment(model, department.id)} />}
-    <DirectionRecords key={department.id} client={client} model={model} department={department} />
+      canManage={!department.archived && managesDepartment(model, department.id)} /></Suspense>}
+    <Suspense fallback={<p role="status">Загружаем карточки направления…</p>}><DirectionRecords key={department.id} client={client} model={model} department={department} /></Suspense>
     <p><Link to={`${base}/tasks?department=${department.id}`}>Задачи направления</Link></p>
     {tasks.length > 0 ? <TaskRows tasks={tasks} model={model} /> : <p>Задач пока нет.</p>}
   </section>
