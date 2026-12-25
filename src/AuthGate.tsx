@@ -1,9 +1,8 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { emailCallback } from './supabase'
 
 const loadWorkspace = () => import('./Workspace')
-const Workspace = lazy(loadWorkspace)
 
 type AuthState = {
   session: Session | null
@@ -16,13 +15,18 @@ const PASSWORD_SETUP = 'crm-password-setup'
 export function AuthGate({ client }: { client: SupabaseClient | null }) {
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [signOutFailed, setSignOutFailed] = useState(false)
+  const [Workspace, setWorkspace] = useState<typeof import('./Workspace').default | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const userId = auth?.setupPassword ? undefined : auth?.session?.user.id
 
   useEffect(() => {
     if (!client) return
 
     // Download the workspace while the existing session is being restored.
     // Rendering and all data requests still wait for authenticated access.
-    void loadWorkspace().catch(() => {})
+    void loadWorkspace()
+      .then((module) => setWorkspace(() => module.default))
+      .catch(() => setLoadFailed(true))
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
       let invalidLink = false
       if (event === 'INITIAL_SESSION') {
@@ -59,16 +63,18 @@ export function AuthGate({ client }: { client: SupabaseClient | null }) {
     return <main className="auth-layout"><p role="status">Проверяем вход…</p></main>
   }
 
-  if (client && auth?.session && !auth.setupPassword) {
-    return <Suspense fallback={<main className="auth-layout"><p role="status">Загружаем мероприятия…</p></main>}>
-      <Workspace
-        key={auth.session.user.id}
-        client={client}
-        userId={auth.session.user.id}
-        onSignOut={signOut}
-        signOutFailed={signOutFailed}
-      />
-    </Suspense>
+  if (client && userId) {
+    if (!Workspace) return <main className="auth-layout">
+      {loadFailed ? <p role="alert">Не удалось загрузить приложение. Обновите страницу.</p>
+        : <p role="status">Загружаем мероприятия…</p>}
+    </main>
+    return <Workspace
+      key={userId}
+      client={client}
+      userId={userId}
+      onSignOut={signOut}
+      signOutFailed={signOutFailed}
+    />
   }
 
   return <AuthForm

@@ -87,15 +87,17 @@ const eventColumns = 'id,name,starts_at,venue,status,updated_at'
 const departmentMembershipColumns = 'department_id,user_id,active'
 
 export async function pages<T>(
-  getPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  getPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown; count?: number | null }>,
+  size = 200,
 ) {
   const rows: T[] = []
-  const size = 200
-  for (let from = 0; ; from += size) {
-    const { data, error } = await getPage(from, from + size - 1)
+  let total: number | null = null
+  for (;;) {
+    const { data, error, count } = await getPage(rows.length, rows.length + size - 1)
     if (error || !data) throw new Error('Не удалось загрузить данные.')
+    total ??= count ?? null
     rows.push(...data)
-    if (data.length < size) return rows
+    if (!data.length || (total === null ? data.length < size : rows.length >= total)) return rows
   }
 }
 
@@ -118,8 +120,9 @@ export async function loadEvent(client: SupabaseClient, eventId: string, userId:
     pages<EventTab>((from, to) => client.from('event_tabs').select('id,builtin,name,body,archived,updated_at')
       .eq('event_id', eventId).order('created_at').order('id').range(from, to).abortSignal(signal)),
     pages<Task>((from, to) => client.from('tasks')
-      .select('id,department_id,parent_id,owner_id,title,description,result,status,priority,amount,amount_kind,due_at,updated_at')
-      .eq('event_id', eventId).order('id').range(from, to).abortSignal(signal)),
+      .select('id,department_id,parent_id,owner_id,title,description,result,status,priority,amount,amount_kind,due_at,updated_at',
+        { count: from === 0 ? 'exact' : undefined })
+      .eq('event_id', eventId).order('id').range(from, to).abortSignal(signal), 1000),
     pages<{ profiles: TeamProfile | null }>((from, to) => client.from('event_members')
       .select('profiles(id,display_name)').eq('event_id', eventId).eq('active', true)
       .order('user_id').range(from, to).abortSignal(signal).returns<{ profiles: TeamProfile | null }[]>()),

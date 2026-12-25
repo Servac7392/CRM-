@@ -156,6 +156,9 @@ progress { width: 100%; accent-color: var(--accent); }
 .check-filter { display: flex; gap: 0.45rem; align-items: center; grid-column: 1 / -1; }
 .task-list li {
   display: flex;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1.5rem;
+  overflow-clip-margin: 6px;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.25rem 0.75rem;
